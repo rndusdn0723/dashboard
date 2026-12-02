@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>내 대시보드</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f8,#0f1419);--card:light-dark(#fff,#1a2129);--ink:light-dark(#111,#eee);--sub:light-dark(#666,#9aa)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif;padding:8px;display:grid;gap:8px}
+.card{background:var(--card);border-radius:14px;padding:12px;overflow:hidden}
+h2{margin:0 0 8px;font-size:14px;color:var(--sub);font-weight:600;display:flex;justify-content:space-between}
+#now{display:flex;align-items:center;gap:12px}
+#temp{font-size:40px;font-weight:700;line-height:1}
+#desc{font-size:15px}
+#days{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px;text-align:center;font-size:13px}
+#days b{display:block;font-size:15px}
+iframe{width:100%;height:60vh;border:0;border-radius:8px;background:#fff}
+input{width:100%;font-size:14px;padding:8px;border-radius:8px;border:1px solid #8888}
+button{font-size:14px;padding:8px 12px;border-radius:8px;border:0;background:#2b7de9;color:#fff;margin-top:6px}
+small{color:var(--sub)}
+</style>
+</head>
+<body>
+<section class="card">
+  <h2><span id="place">날씨</span><small id="upd"></small></h2>
+  <div id="now"><div id="temp">--°</div><div><div id="desc">불러오는 중…</div><small id="extra"></small></div></div>
+  <div id="days"></div>
+</section>
+<section class="card">
+  <h2>날씨 지도 <small>Ventusky</small></h2>
+  <iframe id="map" style="height:320px" loading="lazy"></iframe>
+</section>
+<section class="card">
+  <h2>구글 시트 <small><a id="reset" href="#" style="color:inherit">변경</a></small></h2>
+  <div id="sheetBox"></div>
+</section>
+<script>
+{
+// ===== 설정 =====
+// 위치: 주소 뒤에 ?lat=34.84&lon=127.89&name=남해 처럼 바꿀 수 있음
+const q=new URLSearchParams(location.search);
+const LAT=q.get('lat')||'34.8375', LON=q.get('lon')||'127.8924', NAME=q.get('name')||'남해';
+// 시트: ?sheet=<웹에 게시 링크> 또는 아래 입력칸에 붙여넣기
+const SHEET_DEFAULT='';
+
+const W={0:'맑음',1:'대체로 맑음',2:'구름 조금',3:'흐림',45:'안개',48:'안개',51:'이슬비',53:'이슬비',55:'이슬비',61:'비',63:'비',65:'강한 비',66:'어는 비',67:'어는 비',71:'눈',73:'눈',75:'많은 눈',77:'싸락눈',80:'소나기',81:'소나기',82:'강한 소나기',85:'눈 소나기',86:'눈 소나기',95:'뇌우',96:'뇌우',99:'뇌우'};
+const IC=c=>c==0?'☀️':c<=2?'⛅':c==3?'☁️':c<50?'🌫️':c<70?'🌧️':c<80?'❄️':c<90?'🌦️':'⛈️';
+document.getElementById('place').textContent=NAME+' 날씨';
+
+async function weather(){
+  try{
+    const u=`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Asia%2FSeoul&forecast_days=4&wind_speed_unit=ms`;
+    const d=await (await fetch(u)).json();
+    const c=d.current;
+    document.getElementById('temp').textContent=Math.round(c.temperature_2m)+'°';
+    document.getElementById('desc').textContent=IC(c.weather_code)+' '+(W[c.weather_code]||'');
+    document.getElementById('extra').textContent=`체감 ${Math.round(c.apparent_temperature)}° · 습도 ${c.relative_humidity_2m}% · 바람 ${c.wind_speed_10m}m/s`;
+    const n=['일','월','화','수','목','금','토'];
+    document.getElementById('days').innerHTML=d.daily.time.map((t,i)=>{
+      const day=i==0?'오늘':n[new Date(t+'T00:00').getDay()];
+      return `<div>${day}<b>${IC(d.daily.weather_code[i])}</b>${Math.round(d.daily.temperature_2m_min[i])}/${Math.round(d.daily.temperature_2m_max[i])}°<br><small>☔${d.daily.precipitation_probability_max[i]??0}%</small></div>`;
+    }).join('');
+    const now=new Date();
+    document.getElementById('upd').textContent=now.getHours()+':'+String(now.getMinutes()).padStart(2,'0')+' 갱신';
+  }catch(e){document.getElementById('desc').textContent='날씨를 못 불러왔어요';}
+}
+
+function getSheet(){
+  let s=q.get('sheet')||'';
+  if(!s){try{s=localStorage.getItem('sheetUrl')||''}catch(e){}}
+  return s||SHEET_DEFAULT;
+}
+function showSheet(){
+  const box=document.getElementById('sheetBox');
+  const url=getSheet();
+  if(url){
+    const f=document.createElement('iframe');
+    const m=url.match(/\/spreadsheets\/d\/([\w-]{20,})/);
+    if(url.includes('/pubhtml'))f.src=url+(url.includes('?')?'&':'?')+'widget=true&headers=false';
+    else if(m&&m[1]!=='e')f.src='https://docs.google.com/spreadsheets/d/'+m[1]+'/htmlview?rm=minimal';
+    else f.src=url;
+    box.replaceChildren(f);
+  }else{
+    box.innerHTML='<small>시트 공유 → \'링크가 있는 모든 사용자: 뷰어\'로 바꾼 뒤 링크를 붙여넣으세요. (웹에 게시 링크도 가능)</small><input id="u" placeholder="https://docs.google.com/spreadsheets/d/e/.../pubhtml"><button id="save">저장</button>';
+    document.getElementById('save').onclick=()=>{
+      const v=document.getElementById('u').value.trim();
+      if(!v.startsWith('https://docs.google.com/spreadsheets/'))return;
+      try{localStorage.setItem('sheetUrl',v)}catch(e){}
+      location.search='?sheet='+encodeURIComponent(v);
+    };
+  }
+}
+document.getElementById('map').src=`https://www.ventusky.com/?p=${LAT};${LON};8&l=temperature-2m`;
+document.getElementById('reset').onclick=e=>{e.preventDefault();try{localStorage.removeItem('sheetUrl')}catch(_){};location.href=location.pathname};
+weather();showSheet();
+setInterval(weather,30*60*1000);
+}
+</script>
+</body>
+</html>
